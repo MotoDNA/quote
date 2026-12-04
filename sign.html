@@ -32,6 +32,8 @@
   .ctable td:first-child{width:130px}
   .cs{display:inline-flex;align-items:center;gap:4px;margin-right:6px}
   .cs input{width:18px;height:18px;margin:0}
+  .req{color:#c0392b;font-size:12px;font-weight:700}
+  tr.need td{background:#fdecea}tr.need td:last-child{outline:2px solid #e57368;outline-offset:-2px}
   .gsig{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;width:78px;height:48px;margin-left:2px;vertical-align:middle;position:relative;border:1.5px dashed #5b6bd0;border-radius:7px;background:rgba(237,240,255,.65);cursor:pointer;line-height:1.15}
   .gsig .inj{font-size:14px;color:#17181b}
   .gsig .tap{font-size:10.5px;color:#3b4db3;font-weight:700;margin-top:2px;white-space:nowrap}
@@ -135,7 +137,10 @@ function render(){
     const lab=document.createElement('label');lab.className='cs';
     const r=document.createElement('input');r.type='radio';r.name='cs-'+k;r.value=v;
     lab.appendChild(r);sp.replaceWith(lab);
+    r.addEventListener('change',()=>{const tr=r.closest('tr');if(tr)tr.classList.remove('need')});
   });
+  // 제15조 동의 여부는 필수 선택
+  document.querySelectorAll('#paper table').forEach(t=>{if(!t.querySelector('label.cs'))return;const th=t.querySelectorAll('th')[1];if(th)th.innerHTML='동의 여부 <span class="req">(필수 선택)</span>'});
   document.querySelectorAll('#paper .cdate').forEach(x=>x.textContent='(서명할 때 자동으로 들어갑니다)');
   // 갑 대표자 칸 안에서 바로 서명
   document.querySelectorAll('#paper .gsig').forEach(x=>{const pv=x.previousSibling;if(pv&&pv.nodeType===3)pv.textContent=pv.textContent.replace(/\s*\(인\)\s*$/,' ');x.innerHTML=GS_EMPTY;x.setAttribute('role','button');x.setAttribute('aria-label','눌러서 서명하기');x.tabIndex=0});
@@ -193,6 +198,8 @@ $('form').addEventListener('submit',async e=>{
   if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){msg('이메일 주소를 확인해 주세요. 받지 않으시려면 비워 두세요.','err');$('fEmail').focus();return}
   if(!/^\d{6}$/.test(code)){msg('문자로 받은 인증번호 6자리를 넣어 주세요.','err');$('fCode').focus();return}
   const sig=sigData();if(!sig){msg('계약서 갑 대표자 칸의 (인) 네모를 눌러 서명해 주세요.','err');document.querySelector('#paper .gsig').scrollIntoView({behavior:'smooth',block:'center'});return}
+  const cmiss=['portfolio','credit'].filter(k=>document.querySelector(`input[name="cs-${k}"]`)&&!document.querySelector(`input[name="cs-${k}"]:checked`));
+  if(cmiss.length){msg('제15조(제작 사례 공개)의 동의 여부를 모두 골라 주세요.','err');const r=document.querySelector(`input[name="cs-${cmiss[0]}"]`).closest('tr');document.querySelectorAll('#paper tr.need').forEach(x=>x.classList.remove('need'));cmiss.forEach(k=>document.querySelector(`input[name="cs-${k}"]`).closest('tr').classList.add('need'));r.scrollIntoView({behavior:'smooth',block:'center'});return}
   if(!$('fAgree').checked){msg('동의 칸에 체크해 주세요.','err');return}
   $('bSign').disabled=true;$('bSign').textContent='서명 처리 중…';msg('서명된 계약서를 만들고 있습니다. 10~20초 정도 걸릴 수 있습니다.');
   try{
