@@ -99,6 +99,23 @@ function kakao_(kind, client, body, contact) {
     });
   } catch (err) { return null; }
 }
+// 문자 보내기 (상담 알림과 같은 Make → 솔라피 경로, type 'sms')
+function sms_(to, text) {
+  const p = props_();
+  const hook = (p.getProperty('MAKE_WEBHOOK_URL') || '').trim();
+  if (!hook) return false;
+  const from = (p.getProperty('SOLAPI_FROM') || '01046423477').replace(/\D/g, '');
+  const when = Utilities.formatDate(new Date(), 'Asia/Seoul', 'M월 d일 HH:mm');
+  try {
+    const r = UrlFetchApp.fetch(hook, {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      payload: JSON.stringify({ type: 'sms', to: to, from: from, text: text, subject: '[디엔에이랩스] 인증번호',
+        company: '디엔에이랩스', name: '서명 인증', phone: to, message: text, when: when })
+    });
+    return r.getResponseCode() < 300;
+  } catch (err) { return false; }
+}
+
 function notify_(kind, client, body, contact, tgText) {
   telegram_(tgText || ('[' + kind + '] ' + client + '\n' + body));
   kakao_(kind, client, body, contact);
@@ -203,21 +220,20 @@ function approve_(d) {
   return { ok: true, at: now.toISOString() };
 }
 
-// 계약서 서명 인증번호 보내기
+// 계약서 서명 인증번호 보내기 (휴대폰 문자)
 function code_(d) {
-  const id = String(d.id || '').slice(0, 80), email = String(d.email || '').trim().toLowerCase();
-  if (!id || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'email' };
+  const id = String(d.id || '').slice(0, 80), phone = String(d.phone || '').replace(/\D/g, '');
+  if (!id || !/^01\d{8,9}$/.test(phone)) return { ok: false, error: 'phone' };
   const doc = findDoc_(id);
   if (!doc || !doc.v[COL.sent - 1]) return { ok: false, error: 'unregistered' };
   if (doc.v[COL.done - 1]) return { ok: false, error: 'signed' };
   const cache = CacheService.getScriptCache();
   if (cache.get('rl:' + id)) return { ok: false, error: 'wait' };
   const code = String(Math.floor(100000 + Math.random() * 900000));
-  cache.put('code:' + id + ':' + email, code, 600);
+  cache.put('code:' + id + ':' + phone, code, 600);
   cache.put('rl:' + id, '1', 50);
-  MailApp.sendEmail(email, '[디엔에이랩스] 계약서 서명 인증번호 ' + code,
-    '디엔에이랩스 웹사이트 제작 용역 계약서 서명 인증번호입니다.\n\n인증번호: ' + code + '\n\n10분 안에 서명 화면에 입력해 주세요.\n본인이 요청하지 않았다면 이 메일은 무시하셔도 됩니다.',
-    { name: '디엔에이랩스' });
+  const sent = sms_(phone, '[디엔에이랩스] 계약서 서명 인증번호는 ' + code + ' 입니다. 10분 안에 입력해 주세요.');
+  if (!sent) return { ok: false, error: 'sms' };
   return { ok: true };
 }
 
@@ -247,11 +263,14 @@ const PDF_CSS = 'body{font-family:"Noto Sans KR","Malgun Gothic",sans-serif;font
 // 계약서 서명
 function sign_(d) {
   const id = String(d.id || '').slice(0, 80), email = String(d.email || '').trim().toLowerCase();
+  const phone = String(d.phone || '').replace(/\D/g, '');
   const name = clean_(d.name, 60), html = String(d.html || '');
-  if (!id || !email || !name || !html || !d.sig) return { ok: false, error: 'missing' };
+  if (!id || !phone || !name || !html || !d.sig) return { ok: false, error: 'missing' };
+  const hasEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const phoneTxt = phone.replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1-$2-$3');
   if (html.length > 400000 || String(d.sig).length > 300000 || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(String(d.sig))) return { ok: false, error: 'invalid' };
   const cache = CacheService.getScriptCache();
-  const want = cache.get('code:' + id + ':' + email);
+  const want = cache.get('code:' + id + ':' + phone);
   if (!want || want !== String(d.code || '').trim()) return { ok: false, error: 'code' };
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -275,30 +294,30 @@ function sign_(d) {
       .replace(/<span class="cs" data-k="(\w+)" data-v="(동의|비동의)"><\/span>/g, function (m, k, v) { return mark(k, v) + ' '; });
     const audit = '<div class="audit"><h3>전자서명 기록</h3><table>' +
       '<tr><th style="width:140px">문서 번호</th><td>' + escHtml_(id) + '</td></tr>' +
-      '<tr><th>서명자</th><td>' + escHtml_(name) + (d.phone ? ' / ' + escHtml_(clean_(d.phone, 40)) : '') + '</td></tr>' +
-      '<tr><th>본인 확인</th><td>' + escHtml_(email) + ' (이메일 인증번호 확인)</td></tr>' +
+      '<tr><th>서명자</th><td>' + escHtml_(name) + (hasEmail ? ' / ' + escHtml_(email) : '') + '</td></tr>' +
+      '<tr><th>본인 확인</th><td>' + escHtml_(phoneTxt) + ' (휴대폰 문자 인증번호 확인)</td></tr>' +
       '<tr><th>서명 시각</th><td>' + escHtml_(when) + ' (한국 시간)</td></tr>' +
       '<tr><th>문서 지문(SHA-256)</th><td style="word-break:break-all">' + gotHash + '</td></tr></table>' +
-      '<p>이 계약서는 서명자가 본인 이메일로 받은 인증번호를 입력한 뒤 전자서명한 문서입니다.</p></div>';
+      '<p>이 계약서는 서명자가 본인 휴대폰 문자로 받은 인증번호를 입력한 뒤 전자서명한 문서입니다.</p></div>';
     const full = '<html><head><meta charset="utf-8"><style>' + PDF_CSS + '</style></head><body>' + body + audit + '</body></html>';
     const fileName = '계약서_' + clean_(d.client || doc.v[COL.client - 1], 40).replace(/[\\/:*?"<>|]/g, '') + '_서명완료_' + Utilities.formatDate(now, 'Asia/Seoul', 'yyyyMMdd') + '.pdf';
     const pdf = Utilities.newBlob(full, 'text/html', 'contract.html').getAs('application/pdf').setName(fileName);
     const file = folder_().createFile(pdf);
     doc.sh.getRange(doc.row, COL.done).setValue(ts_());
     doc.sh.getRange(doc.row, COL.by).setValue(name);
-    doc.sh.getRange(doc.row, COL.email).setValue(email);
+    doc.sh.getRange(doc.row, COL.email).setValue(phoneTxt + (hasEmail ? ' / ' + email : ''));
     doc.sh.getRange(doc.row, COL.pdf).setValue(file.getUrl());
     const consentText = '포트폴리오 공개: ' + (consents.portfolio || '표시 안 함') + ' / 제작사 표기: ' + (consents.credit || '표시 안 함');
     try {
-      MailApp.sendEmail(email, '[디엔에이랩스] 서명 완료된 웹사이트 제작 용역 계약서',
+      if (hasEmail) MailApp.sendEmail(email, '[디엔에이랩스] 서명 완료된 웹사이트 제작 용역 계약서',
         name + '님, 계약서 서명이 완료되었습니다.\n서명된 계약서를 첨부해 드립니다. 보관해 주세요.\n\n디엔에이랩스 최환준 드림\n010-4642-3477 / hello@dnalabs.kr',
         { name: '디엔에이랩스', attachments: [pdf], replyTo: OWNER_EMAIL });
       MailApp.sendEmail(OWNER_EMAIL, '[ONEMILL] ' + clean_(d.client) + ' 계약서 서명 완료',
-        '업체: ' + clean_(d.client) + '\n서명자: ' + name + '\n이메일: ' + email + '\n서명 시각: ' + when + '\n' + consentText + '\n\n드라이브 보관: ' + file.getUrl(),
+        '업체: ' + clean_(d.client) + '\n서명자: ' + name + '\n휴대폰(인증): ' + phoneTxt + (hasEmail ? '\n이메일: ' + email : '') + '\n서명 시각: ' + when + '\n' + consentText + '\n\n드라이브 보관: ' + file.getUrl(),
         { name: 'ONEMILL 계약 알림', attachments: [pdf] });
     } catch (err) {}
-    notify_('계약서 서명 완료', clean_(d.client), '서명자: ' + name + '\n' + consentText, email,
-      '[계약서 서명 완료] ' + clean_(d.client) + '\n서명자: ' + name + ' (' + email + ')\n' + consentText);
+    notify_('계약서 서명 완료', clean_(d.client), '서명자: ' + name + '\n' + consentText, phoneTxt,
+      '[계약서 서명 완료] ' + clean_(d.client) + '\n서명자: ' + name + ' (' + phoneTxt + ')\n' + consentText);
     return { ok: true, at: now.toISOString() };
   } finally {
     lock.releaseLock();
