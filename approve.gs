@@ -123,10 +123,10 @@ function notify_(kind, client, body, contact, tgText) {
 // 카톡·문자 시험: 편집기에서 실행
 function kakaoTest() { Logger.log(kakao_('알림 시험', 'ONEMILL', '견적·계약 알림 연결 시험입니다.', '')); }
 
-// 텔레그램 연결 점검: …/exec?action=tgtest
+// 텔레그램 연결 점검: …/exec?action=tgtest&k=(SHEET_ID) — 주인만 아는 SHEET_ID 필요
 function tgTest_() {
   const p = props_();
-  const res = { hasToken: !!(p.getProperty('TELEGRAM_TOKEN') || '').trim(), hasChatId: !!(p.getProperty('TELEGRAM_CHAT_ID') || '').trim(), savedNames: p.getKeys() };
+  const res = { hasToken: !!(p.getProperty('TELEGRAM_TOKEN') || '').trim(), hasChatId: !!(p.getProperty('TELEGRAM_CHAT_ID') || '').trim() };
   if (!res.hasToken || !res.hasChatId) return res;
   const r = telegram_('[ONEMILL] 견적 승인 알림 텔레그램 연결 시험입니다.');
   if (r) {
@@ -166,7 +166,7 @@ function view_(p) {
 
 function doGet(e) {
   const p = (e && e.parameter) || {};
-  if (p.action === 'tgtest') return out_(tgTest_());
+  if (p.action === 'tgtest') return out_(p.k && p.k === props_().getProperty('SHEET_ID') ? tgTest_() : { ok: false });
   if (p.action === 'view') return out_(view_(p));
   if (p.action === 'doc') { // 짧은 링크: 문서 내용 돌려주기
     const d = findDoc_(String(p.id || '').slice(0, 80));
@@ -227,14 +227,26 @@ function code_(d) {
   const doc = findDoc_(id);
   if (!doc || !doc.v[COL.sent - 1]) return { ok: false, error: 'unregistered' };
   if (doc.v[COL.done - 1]) return { ok: false, error: 'signed' };
+  if (!phoneAllowed_(doc, phone)) return { ok: false, error: 'phone' };
   const cache = CacheService.getScriptCache();
   if (cache.get('rl:' + id)) return { ok: false, error: 'wait' };
+  const sentN = Number(cache.get('sn:' + id) || 0);
+  if (sentN >= 5) return { ok: false, error: 'wait' };
+  cache.put('sn:' + id, String(sentN + 1), 3600);
+  cache.remove('cf:' + id);
   const code = String(Math.floor(100000 + Math.random() * 900000));
   cache.put('code:' + id + ':' + phone, code, 600);
   cache.put('rl:' + id, '1', 50);
   const sent = sms_(phone, '[디엔에이랩스] 계약서 서명 인증번호는 ' + code + ' 입니다. 10분 안에 입력해 주세요.');
   if (!sent) return { ok: false, error: 'sms' };
   return { ok: true };
+}
+
+// 문서현황 '받는 사람' 칸에 휴대폰 번호가 적혀 있으면, 그 번호로만 서명 인증번호를 보냅니다.
+// (칸이 비어 있거나 번호가 없으면 예전처럼 아무 번호나 허용)
+function phoneAllowed_(doc, phone) {
+  const nums = String(doc.v[COL.to - 1] || '').replace(/[^0-9,\s/]/g, '').split(/[,\s/]+/).filter(function (x) { return /^01\d{8,9}$/.test(x); });
+  return !nums.length || nums.indexOf(phone) >= 0;
 }
 
 function ownerSignData_() {
@@ -271,7 +283,10 @@ function sign_(d) {
   if (html.length > 400000 || String(d.sig).length > 300000 || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(String(d.sig))) return { ok: false, error: 'invalid' };
   const cache = CacheService.getScriptCache();
   const want = cache.get('code:' + id + ':' + phone);
-  if (!want || want !== String(d.code || '').trim()) return { ok: false, error: 'code' };
+  const failN = Number(cache.get('cf:' + id) || 0);
+  if (failN >= 5) { cache.remove('code:' + id + ':' + phone); return { ok: false, error: 'code' }; }
+  if (!want || want !== String(d.code || '').trim()) { cache.put('cf:' + id, String(failN + 1), 600); return { ok: false, error: 'code' }; }
+  cache.remove('cf:' + id);
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   let doc;
