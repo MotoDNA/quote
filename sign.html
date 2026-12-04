@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>웹사이트 제작 용역 계약서 서명 | 디엔에이랩스</title>
 <meta property="og:title" content="디엔에이랩스 웹사이트 제작 용역 계약서">
-<meta property="og:description" content="계약서를 확인하고 이메일 인증 후 서명해 주세요.">
+<meta property="og:description" content="계약서를 확인하고 휴대폰 인증 후 서명해 주세요.">
 <style>
   :root{--ink:#16181d;--sub:#5b6270;--line:#d9d9de;--head:#f2f2f4;--bg:#eceef1;--accent:#1f3a8a;--ok:#12805c}
   *{box-sizing:border-box;min-width:0}
@@ -85,12 +85,12 @@
     <p class="note">계약서 갑 대표자 칸의 <b>(인) 네모를 눌러 서명</b>하신 뒤, 아래 정보를 넣고 [서명 완료]를 눌러 주세요. 제15조 동의 여부는 계약서 안에서 고르실 수 있습니다.</p>
     <label class="l" for="fName">서명하시는 분 성함</label>
     <input type="text" id="fName" autocomplete="name" required>
-    <label class="l" for="fTel">연락처 <span class="note">(선택)</span></label>
-    <input type="tel" id="fTel" autocomplete="tel">
-    <label class="l" for="fEmail">이메일 (본인 확인용)</label>
-    <div class="row"><input type="email" id="fEmail" autocomplete="email" required><button class="btn" type="button" id="bCode">인증번호 받기</button></div>
+    <label class="l" for="fTel">휴대폰 번호 (본인 확인용)</label>
+    <div class="row"><input type="tel" id="fTel" autocomplete="tel" inputmode="numeric" placeholder="010-0000-0000" required><button class="btn" type="button" id="bCode">인증번호 받기</button></div>
     <label class="l" for="fCode">인증번호 6자리</label>
-    <input type="text" id="fCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="메일로 받은 숫자">
+    <input type="text" id="fCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="문자로 받은 숫자">
+    <label class="l" for="fEmail">이메일 <span class="note">(선택 · 서명된 계약서 PDF를 받을 주소)</span></label>
+    <input type="email" id="fEmail" autocomplete="email">
     <label class="l" id="sigLabel">서명 <button class="btn" type="button" id="bClear" style="min-height:32px;padding:0 10px;font-size:13px;margin-left:6px">다시 그리기</button></label>
     <div class="pad" id="pad"><canvas id="cv"></canvas><span id="padHint">여기에 손가락이나 마우스로 서명해 주세요</span></div>
     <label class="agree"><input type="checkbox" id="fAgree"> 위 계약서의 내용을 모두 읽고 이해했으며, 이 계약에 동의하여 서명합니다.</label>
@@ -167,36 +167,38 @@ let signed=false;
 function markSigned(at,name){
   signed=true;const t=new Date(at);
   const s=`${t.getFullYear()}년 ${t.getMonth()+1}월 ${t.getDate()}일 ${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}`;
-  $('form').innerHTML=`<div class="done-box">이 계약서는 ${s}에 ${name?name.replace(/[<>&]/g,'')+' 님이 ':''}서명을 마쳤습니다.</div><p class="note">서명된 계약서 PDF는 인증한 이메일로 보내 드렸습니다. 궁금한 점은 010-4642-3477 / hello@dnalabs.kr 로 연락 주세요.</p>`;
+  $('form').innerHTML=`<div class="done-box">이 계약서는 ${s}에 ${name?name.replace(/[<>&]/g,'')+' 님이 ':''}서명을 마쳤습니다.</div><p class="note">서명된 계약서 PDF는 디엔에이랩스에서 보관하며, 이메일을 적으신 경우 그 주소로도 보내 드렸습니다. 궁금한 점은 010-4642-3477 / hello@dnalabs.kr 로 연락 주세요.</p>`;
   $('bGo').hidden=true;
 }
 
 let codeWait=0;
 $('bCode').addEventListener('click',async()=>{
-  const email=$('fEmail').value.trim();
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){msg('이메일 주소를 확인해 주세요.','err');return}
+  const phone=$('fTel').value.replace(/\D/g,'');
+  if(!/^01\d{8,9}$/.test(phone)){msg('휴대폰 번호를 확인해 주세요.','err');$('fTel').focus();return}
   if(Date.now()<codeWait){msg('잠시 후 다시 눌러 주세요.','err');return}
   $('bCode').disabled=true;msg('인증번호를 보내는 중입니다…');
   try{
-    const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'code',id:D.i,email})});
+    const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'code',id:D.i,phone})});
     const j=await r.json();
-    if(j.ok){msg('인증번호를 보냈습니다. 메일함(없으면 스팸함)을 확인해 주세요. 10분 동안 쓸 수 있습니다.','ok');codeWait=Date.now()+50000;$('fCode').focus()}
-    else msg(j.error==='wait'?'방금 보냈습니다. 1분 뒤 다시 눌러 주세요.':j.error==='signed'?'이미 서명이 끝난 계약서입니다.':j.error==='unregistered'?'등록되지 않은 계약서 링크입니다. 디엔에이랩스에 문의해 주세요.':'인증번호를 보내지 못했습니다. 다시 시도해 주세요.','err');
+    if(j.ok){msg('인증번호를 문자로 보냈습니다. 10분 동안 쓸 수 있습니다.','ok');codeWait=Date.now()+50000;$('fCode').focus()}
+    else msg(j.error==='wait'?'방금 보냈습니다. 1분 뒤 다시 눌러 주세요.':j.error==='signed'?'이미 서명이 끝난 계약서입니다.':j.error==='unregistered'?'등록되지 않은 계약서 링크입니다. 디엔에이랩스에 문의해 주세요.':j.error==='phone'?'휴대폰 번호를 확인해 주세요.':j.error==='sms'?'문자를 보내지 못했습니다. 010-4642-3477로 연락 주세요.':'인증번호를 보내지 못했습니다. 다시 시도해 주세요.','err');
   }catch(e){msg('인증번호를 보내지 못했습니다. 인터넷 연결을 확인해 주세요.','err')}
   $('bCode').disabled=false;
 });
 $('form').addEventListener('submit',async e=>{
   e.preventDefault();if(signed)return;
-  const name=$('fName').value.trim(),email=$('fEmail').value.trim(),code=$('fCode').value.trim();
+  const name=$('fName').value.trim(),email=$('fEmail').value.trim(),phone=$('fTel').value.replace(/\D/g,''),code=$('fCode').value.trim();
   if(!name){msg('성함을 적어 주세요.','err');$('fName').focus();return}
-  if(!/^\d{6}$/.test(code)){msg('메일로 받은 인증번호 6자리를 넣어 주세요.','err');$('fCode').focus();return}
+  if(!/^01\d{8,9}$/.test(phone)){msg('휴대폰 번호를 확인해 주세요.','err');$('fTel').focus();return}
+  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){msg('이메일 주소를 확인해 주세요. 받지 않으시려면 비워 두세요.','err');$('fEmail').focus();return}
+  if(!/^\d{6}$/.test(code)){msg('문자로 받은 인증번호 6자리를 넣어 주세요.','err');$('fCode').focus();return}
   const sig=sigData();if(!sig){msg('계약서 갑 대표자 칸의 (인) 네모를 눌러 서명해 주세요.','err');document.querySelector('#paper .gsig').scrollIntoView({behavior:'smooth',block:'center'});return}
   if(!$('fAgree').checked){msg('동의 칸에 체크해 주세요.','err');return}
   $('bSign').disabled=true;$('bSign').textContent='서명 처리 중…';msg('서명된 계약서를 만들고 있습니다. 10~20초 정도 걸릴 수 있습니다.');
   try{
-    const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'sign',id:D.i,client:D.c,email,code,name,phone:$('fTel').value.trim(),consents:consents(),sig,html:D.h})});
+    const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'sign',id:D.i,client:D.c,email,code,name,phone,consents:consents(),sig,html:D.h})});
     const j=await r.json();
-    if(j.ok){markSigned(j.at,name);banner('서명이 완료되었습니다. 서명된 계약서를 메일로 보내 드렸습니다.','ok');window.scrollTo({top:0,behavior:'smooth'});return}
+    if(j.ok){markSigned(j.at,name);banner(email?'서명이 완료되었습니다. 서명된 계약서를 메일로 보내 드렸습니다.':'서명이 완료되었습니다. 감사합니다.','ok');window.scrollTo({top:0,behavior:'smooth'});return}
     msg(j.error==='code'?'인증번호가 맞지 않거나 시간이 지났습니다. 다시 받아 주세요.':j.error==='changed'?'이 링크의 계약서 내용이 처음 보낸 것과 달라 서명할 수 없습니다. 디엔에이랩스에 새 링크를 요청해 주세요.':j.error==='unregistered'?'등록되지 않은 계약서 링크입니다. 디엔에이랩스에 문의해 주세요.':'서명을 처리하지 못했습니다. 다시 시도해 주세요.','err');
   }catch(err){msg('서명을 보내지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.','err')}
   $('bSign').disabled=false;$('bSign').textContent='서명 완료';
@@ -204,7 +206,7 @@ $('form').addEventListener('submit',async e=>{
 // 계약서 안 서명란을 누르면 서명 창 열기
 const padEl=$('pad'),padHome=document.createComment('pad');padEl.before(padHome);
 function openSheet(){if(signed)return;padEl.hidden=false;$('sheetSlot').appendChild(padEl);$('sheet').hidden=false;document.body.style.overflow='hidden';requestAnimationFrame(fit)}
-function closeSheet(ok){padHome.after(padEl);padEl.hidden=true;$('sheet').hidden=true;document.body.style.overflow='';requestAnimationFrame(()=>{fit();if(ok&&dirty){preview();$('form').scrollIntoView({behavior:'smooth'});setTimeout(()=>{const f=['fName','fEmail'].map($).find(x=>!x.value.trim());if(f)f.focus()},500)}})}
+function closeSheet(ok){padHome.after(padEl);padEl.hidden=true;$('sheet').hidden=true;document.body.style.overflow='';requestAnimationFrame(()=>{fit();if(ok&&dirty){preview();$('form').scrollIntoView({behavior:'smooth'});setTimeout(()=>{const f=['fName','fTel'].map($).find(x=>!x.value.trim());if(f)f.focus()},500)}})}
 $('doc').addEventListener('click',e=>{if(e.target.closest('.gsig'))openSheet()});
 $('doc').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.closest('.gsig')){e.preventDefault();openSheet()}});
 $('sheetOk').addEventListener('click',()=>{if(!dirty){$('sheetMsg').textContent='서명을 그려 주세요.';return}$('sheetMsg').textContent='';closeSheet(true)});
@@ -229,7 +231,7 @@ $('bPdf').addEventListener('click',async e=>{
   if(!D||!D.i||!D.h){fail('계약서 링크가 올바르지 않습니다.');return}
   document.title=`${D.c||''} 웹사이트 제작 용역 계약서 | 디엔에이랩스`;
   render();fit();window.addEventListener('resize',fit);
-  if(D.e)$('fEmail').value=D.e;if(D.n)$('fName').value=D.n;
+  if(D.e)$('fEmail').value=D.e;if(D.t)$('fTel').value=D.t;if(D.n)$('fName').value=D.n;
   let seen=/[?&]p=1/.test(location.search);try{seen=seen||sessionStorage.getItem('v-'+D.i)}catch(_){}
   try{
     const r=await fetch(API+'?action=view&type=%EA%B3%84%EC%95%BD%EC%84%9C&id='+encodeURIComponent(D.i)+'&client='+encodeURIComponent(D.c||'')+(seen?'&count=0':''));
