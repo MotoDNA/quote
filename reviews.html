@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>고객 후기 | 디엔에이랩스</title>
+<style>
+  :root{--ink:#16181d;--sub:#5b6270;--line:#e3e6eb;--accent:#1f3a8a;--star:#f5a524}
+  *{box-sizing:border-box;min-width:0}
+  html,body{margin:0;background:transparent;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;line-height:1.6;-webkit-text-size-adjust:100%}
+  body.page{background:#f4f5f7}
+  .wrap{max-width:1100px;margin:0 auto;padding:20px 14px}
+  .head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+  .head h2{margin:0;font-size:26px;letter-spacing:-.5px}
+  .avg{font-size:15px;color:var(--sub)}.avg b{color:var(--star);font-size:18px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+  .rv{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:10px}
+  .st{color:var(--star);letter-spacing:2px;font-size:18px}.st i{color:#dcdfe4;font-style:normal}
+  .tx{margin:0;font-size:15px;white-space:pre-line;flex:1}
+  .tg{display:flex;flex-wrap:wrap;gap:6px}.tg span{font-size:12px;padding:3px 9px;border-radius:999px;background:#eef2fb;color:var(--accent)}
+  .who{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--sub);border-top:1px solid var(--line);padding-top:10px}
+  .who b{color:var(--ink)}.who a{color:var(--accent);text-decoration:none}
+  .empty{color:var(--sub);text-align:center;padding:30px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head"><h2 id="h">고객 후기</h2><div class="avg" id="avg"></div></div>
+  <div class="grid" id="grid"><div class="empty">후기를 불러오는 중…</div></div>
+</div>
+<script>
+const REVIEW_URL = '';  // 리뷰 서버(구글 앱스 스크립트) 주소 — review.html 과 같은 값
+const q = new URLSearchParams(location.search);
+if (window.top === window) document.body.classList.add('page');
+if (q.get('title') === '0') document.querySelector('.head').style.display = 'none';
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function fit(){ try{ parent.postMessage({ dnalabsReviews: document.documentElement.scrollHeight }, '*'); }catch(_){} }
+function draw(items){
+  const g = document.getElementById('grid');
+  const max = parseInt(q.get('n'), 10) || 0; if (max) items = items.slice(0, max);
+  if (!items.length){ g.innerHTML = '<div class="empty">아직 공개된 후기가 없습니다.</div>'; fit(); return; }
+  const avg = items.reduce((a, b) => a + b.stars, 0) / items.length;
+  document.getElementById('avg').innerHTML = '평균 <b>★ ' + avg.toFixed(1) + '</b> · 후기 ' + items.length + '개';
+  g.innerHTML = items.map(r => {
+    const site = /^https?:\/\//.test(r.site || '') ? '<a href="' + esc(r.site) + '" target="_blank" rel="noopener">사이트 보기 ↗</a>' : '';
+    const tags = r.tags ? '<div class="tg">' + String(r.tags).split(', ').filter(Boolean).map(t => '<span>' + esc(t) + '</span>').join('') + '</div>' : '';
+    return '<article class="rv"><div class="st">' + '★'.repeat(r.stars) + '<i>' + '★'.repeat(5 - r.stars) + '</i></div>' +
+      '<p class="tx">' + esc(r.text) + '</p>' + tags +
+      '<div class="who"><span><b>' + esc(r.client) + '</b> ' + esc(r.name) + (r.role ? ' ' + esc(r.role) : '') + '</span>' + site + '</div></article>';
+  }).join('');
+  fit();
+}
+if (!REVIEW_URL) draw([]);
+else fetch(REVIEW_URL).then(r => r.json()).then(j => draw(j.items || [])).catch(() => draw([]));
+addEventListener('resize', fit);
+</script>
+</body>
+</html>
